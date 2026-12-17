@@ -1,6 +1,5 @@
 package lrg.dude.duplication;
 
-import org.ardverk.collection.AdaptedPatriciaTrie;
 import org.dxworks.linguist.Linguist;
 import org.dxworks.utils.ignorer.Ignorer;
 import org.dxworks.utils.ignorer.IgnorerBuilder;
@@ -27,9 +26,7 @@ public class SuffixTreeProcessor extends Processor {
 
     private Entity[] entities;
     private IMethodEntity referenceEntity;
-    private int noOfRefLines;
     private MatrixLineList matrixLines;
-    private VirtualColumnMatrix coolMatrix;
     private DuplicationList duplicates;
 
     private StringCompareStrategy compareStrategy;
@@ -250,32 +247,19 @@ public class SuffixTreeProcessor extends Processor {
     }
 
     private void clusteredSearchWithSuffixTries() {
-        int startingMatrixColumn;
         int noOfEntities = entities.length;
-        noOfRefLines = 0;
+        int rowLimit = referenceEntity == null ? matrixLines.size() : entities[0].getNoOfRelevantLines();
+        LineMatchIndex matches = new LineMatchIndex(matrixLines.size(), rowLimit);
 
         duplicates = new DuplicationList();
-        AdaptedPatriciaTrie trie = new AdaptedPatriciaTrie();
-        startingMatrixColumn = 0;
-        int totalNoOfRows = 0;
-
-        long start = 0;
+        int startingMatrixColumn = 0;
         long first = System.currentTimeMillis();
-        long stop = 0;
-        double duration = 0.0;
 
         int crtPercent = 0;
 
         for (int j = 0; j < noOfEntities; j++) {
-
-            // add lines to trie and create dot-matrix
             int noOfColumns = entities[j].getNoOfRelevantLines();
-
-            if (referenceEntity != null) {
-                if (j == 0) {
-                    noOfRefLines = noOfColumns;
-                }
-            }
+            int endMatrixColumn = startingMatrixColumn + noOfColumns;
 
             int perc = j * 100 / noOfEntities;
             if (perc >= crtPercent + 5) {
@@ -284,53 +268,23 @@ public class SuffixTreeProcessor extends Processor {
             }
 
             try {
-                coolMatrix = new VirtualColumnMatrix(noOfColumns, startingMatrixColumn);
-
-                start = System.currentTimeMillis();
-                createMatrixCells(totalNoOfRows, noOfColumns, trie);
-                totalNoOfRows += noOfColumns;
-                // search dot-matrix for duplicates
-                if (referenceEntity != null) {
-                    // if reference entity, search dot-matrix against the reference only
-                    searchRefDuplicates(startingMatrixColumn, noOfColumns, noOfRefLines);
-                } else {
-                    // if no reference entity, search dot-matrix against all previous entities
-                    searchDuplicates(startingMatrixColumn, noOfColumns);
-                    duration = (System.currentTimeMillis() - start) / 1000;
-                    if (duration >= 1.0) {
-                        System.err.println("File " + j + " of " + noOfEntities + ": " + entities[j].getName() + ": " + noOfColumns + " lines");
-                        System.err.println("Search duplicates in matrix (" + totalNoOfRows + " x " + noOfColumns + ") in " + duration + " sec.");
-                    }
+                long start = System.currentTimeMillis();
+                for (int column = startingMatrixColumn; column < endMatrixColumn; column++) {
+                    numberOfDots += matches.addColumn(matrixLines.get(column).getCode());
                 }
-                // removeAll does also the free
-                coolMatrix.removeAll();
-                coolMatrix = null;
-                startingMatrixColumn += noOfColumns;
+                searchDuplicates(matches, startingMatrixColumn, endMatrixColumn);
+                double duration = (System.currentTimeMillis() - start) / 1000;
+                if (referenceEntity == null && duration >= 1.0) {
+                    System.err.println("File " + j + " of " + noOfEntities + ": " + entities[j].getName() + ": " + noOfColumns + " lines");
+                    System.err.println("Search duplicates in matrix (" + endMatrixColumn + " x " + noOfColumns + ") in " + duration + " sec.");
+                }
+                startingMatrixColumn = endMatrixColumn;
 
             } catch (OutOfMemoryError e) {
-                stop = System.currentTimeMillis();
+                long stop = System.currentTimeMillis();
                 long durationInSeconds = (stop - first) / 1000;
                 System.err.println("Out of memory at file: " + entities[j].getName() + ": " + noOfColumns + " lines analysed in " + durationInSeconds + " seconds");
                 System.exit(-1);
-            }
-        }
-    }
-
-    private void createMatrixCells(int startingMatrixColumn, int columns, AdaptedPatriciaTrie trie) {
-        int endMatrixColumn = startingMatrixColumn + columns;
-        for (int j = startingMatrixColumn; j < endMatrixColumn; j++) { // aici am corectat in loc de j = 0!! RADU
-            MatrixLineList ml = new MatrixLineList();
-            ml.add(matrixLines.get(j));
-            MatrixLineList newList = trie.put(matrixLines.get(j).getCode(), ml);
-            if (null != newList) {
-                for (int i = 0; i < newList.size(); i++) {
-                    if ((referenceEntity != null)
-                            && (j >= noOfRefLines && newList.get(i).getMatrixIndex() >= noOfRefLines)) {
-                        continue;
-                    }
-                    coolMatrix.set(newList.get(i).getMatrixIndex(), j, Boolean.valueOf(false));
-                    numberOfDots++;
-                }
             }
         }
     }
@@ -356,42 +310,22 @@ public class SuffixTreeProcessor extends Processor {
         entities[0] = referenceEntity;
     }
 
-    private void searchDuplicates(int startingMatrixColumn, int columns) {
-        Duplication newDup;
-        Iterator iterator;
-        // for every cell above the diagonal
-        int endMatrixColumn = startingMatrixColumn + columns;
-        for (int i = startingMatrixColumn; i < endMatrixColumn; i++) {
-            iterator = coolMatrix.iterator(i); // returneaza urmatorul index (Integer)
-            while (iterator.hasNext()) {
-                int j = ((Integer) iterator.next()).intValue();
-                // if there is a duplicate [i,j] and it hasn't been used in a previous
-                // duplication
-                if (coolMatrix.get(j, i) != null && !((Boolean) coolMatrix.get(j, i)).booleanValue()
-                        && (newDup = traceDuplication(j, i)) != null) {
-                    duplicates.add(newDup);
+    private void searchDuplicates(LineMatchIndex matches, int startColumn, int endColumn) {
+        for (int column = startColumn; column < endColumn; column++) {
+            int candidateCount = matches.candidateCount(column);
+            for (int candidate = 0; candidate < candidateCount; candidate++) {
+                int row = matches.candidateRow(column, candidate);
+                if (matches.isUsed(row, column)) {
+                    continue;
+                }
+                Duplication duplication = traceDuplication(matches, row, column);
+                if (duplication != null) {
+                    duplicates.add(duplication);
                 }
             }
+            matches.advancePastColumn(column);
         }
-    }
-
-    private void searchRefDuplicates(int startingMatrixColumn, int columns, int refRows) {
-        Duplication newDup;
-        Iterator iterator;
-        // for every cell above the diagonal
-        int endMatrixColumn = startingMatrixColumn + columns;
-        for (int i = startingMatrixColumn; i < endMatrixColumn; i++) {
-            iterator = coolMatrix.iterator(i); // returneaza urmatorul index (Integer)
-            while (iterator.hasNext()) {
-                int j = ((Integer) iterator.next()).intValue();
-                // if there is a duplicate [i,j] and it hasn't been used in a previous
-                // duplication
-                if (j < refRows && coolMatrix.get(j, i) != null && !((Boolean) coolMatrix.get(j, i)).booleanValue()
-                        && (newDup = traceDuplication(j, i)) != null) {
-                    duplicates.add(newDup);
-                }
-            }
-        }
+        matches.clearUsedRuns();
     }
 
     /**
@@ -400,54 +334,46 @@ public class SuffixTreeProcessor extends Processor {
      * boundaries, if it is a part of the same 2 entities as the current coordinate,
      * and if it is a duplication
      *
-     * @param reference Current coordinate
-     * @param dx        the x bias
-     * @param dy        the y bias
+     * @param oldX the current row
+     * @param oldY the current column
+     * @param dx   the x bias
+     * @param dy   the y bias
      * @return true if it is a valid coordinate, and false if not
      */
-    private boolean validCoordinate(Coordinate reference, int dx, int dy) {
-        int oldX = reference.getX();
-        int oldY = reference.getY();
+    private boolean validCoordinate(LineMatchIndex matches, int oldX, int oldY, int dx, int dy) {
         int newX = oldX + dx;
         int newY = oldY + dy;
-        if (newX < matrixLines.size() && /* still within the matrix */
-                newY < matrixLines.size() &&
-                /* still within the same entity */
-                matrixLines.get(newX).getEntity() == matrixLines.get(oldX).getEntity()
-                && matrixLines.get(newY).getEntity() == matrixLines.get(oldY).getEntity()
-                && (coolMatrix.get(newX, newY)) != null && /* is duplicate */
-                ((Boolean) coolMatrix.get(newX, newY)).booleanValue() == false /* not used */
-        ) {
-            return true;
-        } else
-            return false;
+        return matches.canUse(newX, newY)
+                && matrixLines.get(newX).getEntity() == matrixLines.get(oldX).getEntity()
+                && matrixLines.get(newY).getEntity() == matrixLines.get(oldY).getEntity();
     }
 
     /**
      * Tries to find a valid coordinate to be added to the current Duplication
      *
-     * @param start The last coordinate of the current Duplication
+     * @param row The last row of the current Duplication
+     * @param column The last column of the current Duplication
      * @return The next valid coordinate or null if none found
      */
-    private Coordinate getNextCoordinate(Coordinate start, int currentExactSize) {
-        if (validCoordinate(start, 1, 1)) {
-            return new Coordinate(start.getX() + 1, start.getY() + 1);
+    private Coordinate getNextCoordinate(LineMatchIndex matches, int row, int column, int currentExactSize) {
+        if (validCoordinate(matches, row, column, 1, 1)) {
+            return new Coordinate(row + 1, column + 1);
         }
         if (currentExactSize < params.getMinExactChunk())
             return null;
         for (int i = 1; i <= params.getMaxLineBias(); i++) {
-            if (validCoordinate(start, 1, 1 + i)) {
-                return new Coordinate(start.getX() + 1, start.getY() + 1 + i);
+            if (validCoordinate(matches, row, column, 1, 1 + i)) {
+                return new Coordinate(row + 1, column + 1 + i);
             }
         }
         for (int i = 1; i <= params.getMaxLineBias(); i++) {
-            if (validCoordinate(start, 1 + i, 1)) {
-                return new Coordinate(start.getX() + 1 + i, start.getY() + 1);
+            if (validCoordinate(matches, row, column, 1 + i, 1)) {
+                return new Coordinate(row + 1 + i, column + 1);
             }
         }
         for (int i = 1; i <= params.getMaxLineBias(); i++) {
-            if (validCoordinate(start, 1 + i, 1 + i)) {
-                return new Coordinate(start.getX() + 1 + i, start.getY() + 1 + i);
+            if (validCoordinate(matches, row, column, 1 + i, 1 + i)) {
+                return new Coordinate(row + 1 + i, column + 1 + i);
             }
         }
         return null;
@@ -463,14 +389,18 @@ public class SuffixTreeProcessor extends Processor {
      * @return Duplication entity or null if the Duplication is too short to be
      * accepted.
      */
-    private Duplication traceDuplication(int rowNo, int colNo) {
+    private Duplication traceDuplication(LineMatchIndex matches, int rowNo, int colNo) {
+        int currentExactChunkSize = 1; // first duplication line is always an Exact
+        Coordinate next = getNextCoordinate(matches, rowNo, colNo, currentExactChunkSize);
+        if (next == null && (params.getMinExactChunk() > 1 || params.getMinLength() > 1)) {
+            return null;
+        }
+
         CoordinateList coordinates = new CoordinateList();
         Coordinate start = new Coordinate(rowNo, colNo);
-        Coordinate end = start;
-        Coordinate current = start;
-        coordinates.add(current);
-        int currentExactChunkSize = 1; // first duplication line is always an Exact
-        while ((current = getNextCoordinate(current, currentExactChunkSize)) != null) {
+        coordinates.add(start);
+        for (Coordinate current = next; current != null;
+             current = getNextCoordinate(matches, current.getX(), current.getY(), currentExactChunkSize)) {
             Coordinate previous = coordinates.get(coordinates.size() - 1);
             /*
              * check that the duplication is not within the same entity, and the end of the
@@ -495,13 +425,13 @@ public class SuffixTreeProcessor extends Processor {
             }
         }
         if (coordinates.size() > 0) {
-            end = coordinates.get(coordinates.size() - 1);
+            Coordinate end = coordinates.get(coordinates.size() - 1);
             // length considered the number of lines that form the duplication chain
             int lengthX = end.getX() - start.getX() + 1;
             int lengthY = end.getY() - start.getY() + 1;
             int length = lengthX <= lengthY ? lengthX : lengthY;
             if (length >= params.getMinLength())
-                return makeDuplication(coordinates, length);
+                return makeDuplication(matches, coordinates, length);
         }
         return null;
     }
@@ -512,11 +442,11 @@ public class SuffixTreeProcessor extends Processor {
      * @param coordinates
      * @return new Duplication entity
      */
-    private Duplication makeDuplication(CoordinateList coordinates, int length) {
+    private Duplication makeDuplication(LineMatchIndex matches, CoordinateList coordinates, int length) {
         Duplication newDuplication;
         String signature = extractSignature(coordinates);
         DuplicationType type = extractType(signature);
-        markCoordinates(coordinates);
+        markCoordinates(matches, coordinates);
         /* create duplication */
         Coordinate start = coordinates.get(0);
         Coordinate end = coordinates.get(coordinates.size() - 1);
@@ -538,15 +468,22 @@ public class SuffixTreeProcessor extends Processor {
      *
      * @param coordinates The coordinates list
      */
-    private void markCoordinates(CoordinateList coordinates) {
+    private void markCoordinates(LineMatchIndex matches, CoordinateList coordinates) {
+        Coordinate runStart = coordinates.get(0);
+        Coordinate previous = runStart;
         int size = coordinates.size();
         for (int i = 0; i < size; i++) {
             Coordinate current = coordinates.get(i);
-            coolMatrix.set(current.getX(), current.getY(), new Boolean(true));
+            if (i > 0 && (current.getX() != previous.getX() + 1 || current.getY() != previous.getY() + 1)) {
+                matches.markUsedRun(runStart.getX(), runStart.getY(), previous.getY());
+                runStart = current;
+            }
             // set the matrixLines involved as duplicated (for the statistics)
             matrixLines.get(current.getX()).setDuplicated();
             matrixLines.get(current.getY()).setDuplicated();
+            previous = current;
         }
+        matches.markUsedRun(runStart.getX(), runStart.getY(), previous.getY());
     }
 
     /**
