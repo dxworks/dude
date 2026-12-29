@@ -101,3 +101,16 @@ instruments:
 - When an extension is listed under several languages, the analysis takes the file if any of them is in `DUDE_LANGUAGES`. The summary shows the first of them in the file.
 
 Without Voyager, DuDe takes the first one set of: the `-linguistFile=<path>` argument, the `DUDE_LINGUIST_FILE` environment variable, `linguist.file=<path>` in `config.txt`. Otherwise it uses `languages.yml` in the working folder. Relative paths are relative to the working folder. `dude-summary.py` reads `DUDE_LINGUIST_FILE` and `config.txt` the same way, but it cannot see the `-linguistFile` argument: if you run it yourself, set the file with one of the other two.
+
+### Exact duplication evidence for Dx
+
+The results directory now also contains `<project>-duplication-fragments.csv`:
+
+```csv
+source,target,source_lines,target_lines,copied_length
+"a.js","b.js","2-71","2-71",70
+```
+
+Line sets use one-based **physical matched lines**, encoded as semicolon-separated individual lines or inclusive contiguous ranges. Gaps/noise inside composed clone spans are excluded; ignored overlong lines retain their physical positions. Each distinct external fragment is emitted once in canonical endpoint order. `copied_length` retains the detector's old measurement and is not the unique-coverage total.
+
+Updated Dx unions line sets per file pair, preserving both endpoint cardinalities and using their minimum as its conservative scalar strength. Overlapping/mirrored fragments do not inflate coverage. The legacy external CSV remains available for older consumers and the existing summary's fragment totals; those totals are not unique matched-line coverage. A new extraction is necessary for coordinate-free historical archives. The Voyager descriptors already collect the whole results directory, including this new file. Evidence is stored as compact ranges to preserve the detector's memory behaviour; the existing 48 MiB repeated-lines regression remains enforced.

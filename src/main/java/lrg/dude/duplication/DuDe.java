@@ -127,9 +127,12 @@ public class DuDe {
 
         Duplication[] results = processor.getSearchResults();
 
+        DuplicationFragments.write(results, Paths.get(resultsFolder, projectName + "-duplication-fragments.csv"));
+
         if (results.length == 0) {
+            emptyOutputs(Paths.get(resultsFolder), projectName);
             System.out.println("No duplication results");
-            System.exit(0);
+            return;
         }
 
         for (int index = 0; index < results.length; index++) {
@@ -188,6 +191,12 @@ public class DuDe {
                 + projectName + "-internal_duplication.json");
         System.err.println(externalDuplicationCases + " pairs of with files with inter-file duplication wrote to: "
                 + projectName + "-external_duplication.csv");
+    }
+
+    static void emptyOutputs(java.nio.file.Path folder, String project) throws IOException {
+        java.nio.file.Files.createDirectories(folder);
+        java.nio.file.Files.writeString(folder.resolve(project + "-external_duplication.csv"), "");
+        java.nio.file.Files.writeString(folder.resolve(project + "-internal_duplication.json"), "[]\n");
     }
 
     private static Argumenthor configureArgumenthor(String[] args, String filename) {

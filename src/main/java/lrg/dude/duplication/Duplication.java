@@ -11,6 +11,28 @@ public class Duplication implements Serializable{
     private int realLength;        /*real length (number of duplicated lines
                                    including the "noise" lines) in file*/
     private int copiedLength;
+    private int[] referenceRanges = new int[0], duplicateRanges = new int[0];
+    public void matchedRanges(int[] first, int[] second) {
+        referenceRanges = first.clone(); duplicateRanges = second.clone();
+    }
+    public int[] referenceRanges() { return referenceRanges.clone(); }
+    public int[] duplicateRanges() { return duplicateRanges.clone(); }
+    public java.util.List<Integer> referenceLines() { return lines(referenceRanges); }
+    public java.util.List<Integer> duplicateLines() { return lines(duplicateRanges); }
+    private static java.util.List<Integer> lines(int[] ranges) {
+        return new java.util.AbstractList<>() {
+            public int size() { int count = 0; for (int i = 0; i < ranges.length; i += 2) count += ranges[i+1] - ranges[i] + 1; return count; }
+            public Integer get(int index) {
+                if (index < 0) throw new IndexOutOfBoundsException();
+                for (int i = 0; i < ranges.length; i += 2) {
+                    int length = ranges[i+1] - ranges[i] + 1;
+                    if (index < length) return ranges[i] + index;
+                    index -= length;
+                }
+                throw new IndexOutOfBoundsException();
+            }
+        };
+    }
 
     /**
      * Constructor
@@ -95,7 +117,9 @@ public class Duplication implements Serializable{
                 invertSB.setCharAt(i, 'D');
         }
         String invertSignature = invertSB.toString();
-        return new Duplication(duplicateCode, referenceCode, newType, invertSignature, copiedLength);
+        Duplication inverse = new Duplication(duplicateCode, referenceCode, newType, invertSignature, copiedLength);
+        inverse.matchedRanges(duplicateRanges, referenceRanges);
+        return inverse;
     }
 
 

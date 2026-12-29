@@ -34,7 +34,7 @@ import java.util.List;
 	            while ((aLine = in.readLine()) != null) {
 	            	counter++;
 					if(aLine.length() <= DuDe.maxLineSize) codelines.add(aLine);
-					else ignoredLines.add(fileName + "," + counter + "," + aLine.length() + "," + DuDe.maxLineSize);
+					else { codelines.add(""); ignoredLines.add(fileName + "," + counter + "," + aLine.length() + "," + DuDe.maxLineSize); }
 	            }
 	            in.close();
 	        } catch (FileNotFoundException fe) {

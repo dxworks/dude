@@ -170,6 +170,41 @@ public class SuffixTreeProcessorTest {
         }
     }
 
+    @Test
+    public void fragmentEvidenceRetainsMatchedLinesAndDeduplicatesMirrors() throws Exception {
+        SuffixTreeProcessor processor = new SuffixTreeProcessor(new Entity[]{
+                method("first", "a", "", "b", "c"), method("second", "a", "b", "", "c")});
+        processor.setParams(new Parameters(3, 0, 3, true));
+        processor.run();
+        Duplication fragment = processor.getSearchResults()[0];
+        assertEquals(java.util.List.of(1, 3, 4), fragment.referenceLines());
+        assertEquals(java.util.List.of(1, 2, 4), fragment.duplicateLines());
+        Path target = temporaryFolder.getRoot().toPath().resolve("fragments.csv");
+        DuplicationFragments.write(new Duplication[]{fragment, fragment.makeInvert(), fragment}, target);
+        assertEquals(2, Files.readAllLines(target).size());
+        assertTrue(Files.readString(target).contains("1;3-4"));
+    }
+
+    @Test
+    public void ignoredOverlongLinesDoNotShiftPhysicalCoordinates() throws Exception {
+        Path source = temporaryFolder.getRoot().toPath().resolve("long.java");
+        Files.writeString(source, "a\n" + "x".repeat(DuDe.maxLineSize + 1) + "\nb\nc\n");
+        SourceFile file = new SourceFile(source.toFile(), "long.java");
+        assertEquals(4, file.getCode().size());
+        assertEquals("", file.getCode().get(1));
+        assertEquals("b", file.getCode().get(2));
+    }
+
+    @Test
+    public void emptyExtractionReplacesEarlierLegacyResults() throws Exception {
+        Path root=temporaryFolder.getRoot().toPath();
+        Files.writeString(root.resolve("sample-external_duplication.csv"),"a,b,99\n");
+        Files.writeString(root.resolve("sample-internal_duplication.json"),"[{\"value\":99}]");
+        DuDe.emptyOutputs(root,"sample");
+        assertEquals("",Files.readString(root.resolve("sample-external_duplication.csv")));
+        assertEquals("[]\n",Files.readString(root.resolve("sample-internal_duplication.json")));
+    }
+
     private static Method method(String name, String... lines) {
         return new Method(name, new StringList(lines));
     }

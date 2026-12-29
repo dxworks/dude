@@ -460,7 +460,22 @@ public class SuffixTreeProcessor extends Processor {
         CodeFragment duplicateCode = new CodeFragment(duplicateStart.getEntity(), duplicateStart.getRealIndex(),
                 duplicateEnd.getRealIndex());
         newDuplication = new Duplication(referenceCode, duplicateCode, type, signature, length);
+        newDuplication.matchedRanges(matchedRanges(coordinates, true), matchedRanges(coordinates, false));
         return newDuplication;
+    }
+
+    private int[] matchedRanges(CoordinateList coordinates, boolean reference) {
+        java.util.List<Integer> ranges = new java.util.ArrayList<>();
+        int start = -1, previous = -1;
+        for (int i = 0; i < coordinates.size(); i++) {
+            Coordinate coordinate = coordinates.get(i);
+            int line = matrixLines.get(reference ? coordinate.getX() : coordinate.getY()).getRealIndex();
+            if (start < 0) start = line;
+            else if (line != previous + 1) { ranges.add(start); ranges.add(previous); start = line; }
+            previous = line;
+        }
+        if (start >= 0) { ranges.add(start); ranges.add(previous); }
+        return ranges.stream().mapToInt(Integer::intValue).toArray();
     }
 
     /**
